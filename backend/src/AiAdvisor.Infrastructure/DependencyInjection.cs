@@ -1,3 +1,4 @@
+using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -17,6 +18,8 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>(options =>
             options.UseSqlite(connectionString));
+
+        services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         // LlmService, repositories, and tool registrations go here in later tasks.
 

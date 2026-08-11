@@ -1,9 +1,10 @@
+using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace AiAdvisor.Infrastructure.Persistence;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IAppDbContext
 {
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<Message> Messages => Set<Message>();
