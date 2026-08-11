@@ -1,15 +1,24 @@
+using System.Text.Json;
+using AiAdvisor.Api.Dtos;
+using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Application.Conversations.Commands;
 using AiAdvisor.Application.Conversations.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
-
 namespace AiAdvisor.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class ConversationsController(IMediator mediator) : ControllerBase
+public class ConversationsController(IMediator mediator, ILlmService llmService) : ControllerBase
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    // ── CRUD ──────────────────────────────────────────────────────────────────
+
     [HttpPost]
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
     {
@@ -36,5 +45,34 @@ public class ConversationsController(IMediator mediator) : ControllerBase
     {
         var deleted = await mediator.Send(new DeleteConversationCommand(id), cancellationToken);
         return deleted ? NoContent() : NotFound();
+    }
+
+    // ── Chat (SSE) ────────────────────────────────────────────────────────────
+
+    [HttpPost("{id:guid}/messages")]
+    public async Task SendMessage(
+        Guid id,
+        [FromBody] SendMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        // Check existence before touching the stream — once we write headers
+        // we can no longer change the status code.
+        var conversation = await mediator.Send(new GetConversationQuery(id), cancellationToken);
+        if (conversation is null)
+        {
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        Response.Headers["Content-Type"] = "text/event-stream";
+        Response.Headers["Cache-Control"] = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no"; // tell nginx: don't buffer SSE
+
+        await foreach (var chunk in llmService.StreamChatAsync(id, request.Message, cancellationToken))
+        {
+            var line = $"data: {JsonSerializer.Serialize(chunk, JsonOptions)}\n\n";
+            await Response.WriteAsync(line, cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
+        }
     }
 }

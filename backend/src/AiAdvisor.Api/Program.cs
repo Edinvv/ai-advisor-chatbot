@@ -11,6 +11,10 @@ var openRouterApiKey = builder.Configuration["OPENROUTER_API_KEY"]
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
+builder.Services.AddCors(options =>
+    options.AddDefaultPolicy(policy =>
+        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+
 // Application layer — MediatR handlers
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(AiAdvisor.Application.AssemblyMarker).Assembly));
@@ -26,6 +30,7 @@ await app.Services.InitializeDatabaseAsync();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 
+app.UseCors();
 app.UseAuthorization();
 app.MapControllers();
 
