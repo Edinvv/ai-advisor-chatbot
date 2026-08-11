@@ -1,4 +1,5 @@
 using AiAdvisor.Application.Common.Interfaces;
+using AiAdvisor.Infrastructure.LLM;
 using AiAdvisor.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +22,17 @@ public static class DependencyInjection
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
-        // LlmService, repositories, and tool registrations go here in later tasks.
+        // LLM settings — singleton because they never change at runtime
+        services.AddSingleton(new LlmSettings
+        {
+            ApiKey = openRouterApiKey,
+            BaseUrl = configuration["OpenRouter:BaseUrl"] ?? "https://openrouter.ai/api/v1",
+            ChatModel = configuration["OpenRouter:ChatModel"] ?? "anthropic/claude-sonnet-4-5",
+            SummaryModel = configuration["OpenRouter:SummaryModel"] ?? "anthropic/claude-haiku-4-5",
+        });
+
+        // Scoped so it gets a fresh IAppDbContext (EF Core DbContext) per request
+        services.AddScoped<ILlmService, LlmService>();
 
         return services;
     }

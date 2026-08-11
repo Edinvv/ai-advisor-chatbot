@@ -1,0 +1,227 @@
+using System.ClientModel;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using AiAdvisor.Application.Common.Dtos;
+using AiAdvisor.Application.Common.Interfaces;
+using AiAdvisor.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using OpenAI;
+using OpenAI.Chat;
+
+namespace AiAdvisor.Infrastructure.LLM;
+
+public sealed class LlmService : ILlmService
+{
+    private readonly IAppDbContext _db;
+    private readonly ChatClient _chatClient;
+
+    public LlmService(LlmSettings settings, IAppDbContext db)
+    {
+        _db = db;
+        var openAiClient = new OpenAIClient(
+            new ApiKeyCredential(settings.ApiKey),
+            new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
+        _chatClient = openAiClient.GetChatClient(settings.ChatModel);
+    }
+
+    public async IAsyncEnumerable<StreamChunk> StreamChatAsync(
+        Guid conversationId,
+        string userMessage,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        // ── 1. Load system prompt ────────────────────────────────────────────
+        var systemPrompt = await _db.SystemPromptConfigs
+            .Where(s => s.Id == 1)
+            .Select(s => s.Content)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? "You are a helpful travel advisor.";
+
+        // ── 2. Load conversation history from DB ─────────────────────────────
+        var history = await _db.Messages
+            .Where(m => m.ConversationId == conversationId)
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        // ── 3. Save the new user message to DB ───────────────────────────────
+        await PersistMessageAsync(
+            conversationId, "user",
+            JsonSerializer.Serialize(new { role = "user", text = userMessage }),
+            isHidden: false,
+            cancellationToken);
+
+        // ── 4. Build the message list sent to OpenRouter ─────────────────────
+        var messages = new List<ChatMessage>
+        {
+            ChatMessage.CreateSystemMessage(systemPrompt)
+        };
+
+        foreach (var m in history)
+            messages.Add(RestoreChatMessage(m.ContentJson));
+
+        messages.Add(ChatMessage.CreateUserMessage(userMessage));
+
+        // ── 5. Tool options ───────────────────────────────────────────────────
+        var options = new ChatCompletionOptions();
+        foreach (var tool in ToolDefinitions.All)
+            options.Tools.Add(tool);
+
+        // ── 6. Streaming + tool-call loop ─────────────────────────────────────
+        // The AI may want to call tools and then continue. We loop until it
+        // finishes with a plain "stop" (no more tool calls).
+        var assistantText = new StringBuilder();
+
+        var keepLooping = true;
+        while (keepLooping)
+        {
+            keepLooping = false;
+            var toolAccumulators = new Dictionary<int, ToolCallAccumulator>();
+
+            await foreach (var update in _chatClient.CompleteChatStreamingAsync(
+                messages, options, cancellationToken))
+            {
+                // ── text coming in → yield immediately to the SSE caller ──────
+                foreach (var part in update.ContentUpdate)
+                {
+                    if (!string.IsNullOrEmpty(part.Text))
+                    {
+                        assistantText.Append(part.Text);
+                        yield return new StreamChunk("text", part.Text);
+                    }
+                }
+
+                // ── tool call fragments — accumulate across many tiny updates ─
+                foreach (var tc in update.ToolCallUpdates)
+                {
+                    if (!toolAccumulators.TryGetValue(tc.Index, out var acc))
+                    {
+                        acc = new ToolCallAccumulator(
+                            tc.ToolCallId ?? string.Empty,
+                            tc.FunctionName ?? string.Empty);
+                        toolAccumulators[tc.Index] = acc;
+                    }
+                    acc.Arguments.Append(tc.FunctionArgumentsUpdate);
+                }
+
+                // ── AI finished this turn wanting tools ───────────────────────
+                if (update.FinishReason == ChatFinishReason.ToolCalls)
+                {
+                    // Tell the API what the assistant was about to call
+                    var callList = toolAccumulators.Values
+                        .Select(a => ChatToolCall.CreateFunctionToolCall(
+                            a.Id, a.Name, BinaryData.FromString(a.Arguments.ToString())))
+                        .ToList();
+
+                    messages.Add(ChatMessage.CreateAssistantMessage(callList));
+
+                    // Execute each requested tool, stream progress, add results
+                    foreach (var acc in toolAccumulators.Values)
+                    {
+                        yield return new StreamChunk("tool_start", acc.Name);
+
+                        var result = await ExecuteToolAsync(
+                            acc.Name, acc.Arguments.ToString(), cancellationToken);
+
+                        yield return new StreamChunk("tool_end", result);
+
+                        messages.Add(ChatMessage.CreateToolMessage(acc.Id, result));
+
+                        // Also persist tool result as a hidden message so
+                        // future turns have full context
+                        await PersistMessageAsync(
+                            conversationId, "tool",
+                            JsonSerializer.Serialize(new
+                            {
+                                role = "tool",
+                                tool_call_id = acc.Id,
+                                content = result
+                            }),
+                            isHidden: true,
+                            cancellationToken);
+                    }
+
+                    keepLooping = true; // go back for the AI's final answer
+                }
+            }
+        }
+
+        // ── 7. Save assistant reply ───────────────────────────────────────────
+        await PersistMessageAsync(
+            conversationId, "assistant",
+            JsonSerializer.Serialize(new { role = "assistant", text = assistantText.ToString() }),
+            isHidden: false,
+            cancellationToken);
+
+        // ── 8. Update conversation timestamp ─────────────────────────────────
+        var conversation = await _db.Conversations
+            .FirstOrDefaultAsync(c => c.Id == conversationId, cancellationToken);
+
+        if (conversation is not null)
+        {
+            conversation.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        yield return new StreamChunk("done", null);
+    }
+
+    // ── Private helpers ───────────────────────────────────────────────────────
+
+    private async Task PersistMessageAsync(
+        Guid conversationId,
+        string role,
+        string contentJson,
+        bool isHidden,
+        CancellationToken ct)
+    {
+        _db.Messages.Add(new Message
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId,
+            Role = role,
+            ContentJson = contentJson,
+            IsHidden = isHidden,
+            CreatedAt = DateTime.UtcNow,
+        });
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static ChatMessage RestoreChatMessage(string contentJson)
+    {
+        using var doc = JsonDocument.Parse(contentJson);
+        var root = doc.RootElement;
+        var role = root.GetProperty("role").GetString();
+
+        return role switch
+        {
+            "user" => ChatMessage.CreateUserMessage(
+                root.GetProperty("text").GetString() ?? string.Empty),
+
+            "assistant" => ChatMessage.CreateAssistantMessage(
+                root.GetProperty("text").GetString() ?? string.Empty),
+
+            "tool" => ChatMessage.CreateToolMessage(
+                root.GetProperty("tool_call_id").GetString()!,
+                root.GetProperty("content").GetString()!),
+
+            _ => ChatMessage.CreateUserMessage(string.Empty)
+        };
+    }
+
+    // Placeholder — each tool class will be built next
+    private static Task<string> ExecuteToolAsync(
+        string name, string arguments, CancellationToken _)
+    {
+        return Task.FromResult($"[Tool '{name}' is not yet implemented]");
+    }
+
+    // ── Nested accumulator ────────────────────────────────────────────────────
+    // Tool call arguments arrive in many tiny fragments during streaming.
+    // This class collects them into a single complete JSON string.
+    private sealed class ToolCallAccumulator(string id, string name)
+    {
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public StringBuilder Arguments { get; } = new();
+    }
+}
