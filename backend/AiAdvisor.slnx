@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AiAdvisor.Api/AiAdvisor.Api.csproj" />
+    <Project Path="src/AiAdvisor.Application/AiAdvisor.Application.csproj" />
+    <Project Path="src/AiAdvisor.Domain/AiAdvisor.Domain.csproj" />
+    <Project Path="src/AiAdvisor.Infrastructure/AiAdvisor.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AiAdvisor.Tests/AiAdvisor.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -5,8 +5,22 @@
 .DS_Store
 Thumbs.db
 
-# Common local environments (keep or extend to fit your stack)
+# Common local environments
 venv/
 .venv/
 node_modules/
 __pycache__/
+
+# .NET build output
+bin/
+obj/
+*.user
+.vs/
+
+# EF Core SQLite dev database
+*.db
+*.db-shm
+*.db-wal
+
+# Frontend build output
+frontend/dist/
