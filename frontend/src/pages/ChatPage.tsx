@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { getConversationDetail, streamMessage } from '../api/conversations'
 import { useConversation } from '../context/ConversationContext'
+import { TripPlanPanel } from '../components/TripPlanPanel'
 import type { ChatMessage } from '../types'
 
 export function ChatPage() {
@@ -209,6 +210,9 @@ export function ChatPage() {
           </button>
         </div>
       </div>
+
+      {/* ── Trip plan panel ──────────────────────────────────────────────── */}
+      <TripPlanPanel />
 
     </div>
   )
