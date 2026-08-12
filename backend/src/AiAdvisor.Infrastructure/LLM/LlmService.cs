@@ -19,13 +19,15 @@ public sealed class LlmService : ILlmService
     private readonly WeatherTool _weather;
     private readonly ExchangeRateTool _exchangeRate;
     private readonly VisaTool _visa;
+    private readonly TripPlanTool _tripPlan;
 
-    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather, ExchangeRateTool exchangeRate, VisaTool visa)
+    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather, ExchangeRateTool exchangeRate, VisaTool visa, TripPlanTool tripPlan)
     {
         _db = db;
         _weather = weather;
         _exchangeRate = exchangeRate;
         _visa = visa;
+        _tripPlan = tripPlan;
         var openAiClient = new OpenAIClient(
             new ApiKeyCredential(settings.ApiKey),
             new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
@@ -127,7 +129,7 @@ public sealed class LlmService : ILlmService
                         yield return new StreamChunk("tool_start", acc.Name);
 
                         var result = await ExecuteToolAsync(
-                            acc.Name, acc.Arguments.ToString(), cancellationToken);
+                            acc.Name, acc.Arguments.ToString(), conversationId, cancellationToken);
 
                         yield return new StreamChunk("tool_end", result);
 
@@ -216,7 +218,7 @@ public sealed class LlmService : ILlmService
     }
 
     private async Task<string> ExecuteToolAsync(
-        string name, string arguments, CancellationToken ct)
+        string name, string arguments, Guid conversationId, CancellationToken ct)
     {
         using var doc = JsonDocument.Parse(arguments);
         var args = doc.RootElement;
@@ -236,6 +238,9 @@ public sealed class LlmService : ILlmService
                 args.GetProperty("passport_country").GetString() ?? string.Empty,
                 args.GetProperty("destination_country").GetString() ?? string.Empty,
                 ct),
+
+            "update_trip_plan" => await _tripPlan.UpdateAsync(
+                conversationId, arguments, ct),
 
             _ => $"[Tool '{name}' is not yet implemented]"
         };

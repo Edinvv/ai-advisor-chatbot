@@ -39,6 +39,9 @@ public static class DependencyInjection
         // Static lookup — no HTTP client needed
         services.AddScoped<VisaTool>();
 
+        // Needs IAppDbContext to upsert the TripPlan row
+        services.AddScoped<TripPlanTool>();
+
         // Scoped so it gets a fresh IAppDbContext (EF Core DbContext) per request
         services.AddScoped<ILlmService, LlmService>();
 
