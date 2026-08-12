@@ -5,6 +5,7 @@ using System.Text.Json;
 using AiAdvisor.Application.Common.Dtos;
 using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Domain.Entities;
+using AiAdvisor.Infrastructure.LLM.Tools;
 using Microsoft.EntityFrameworkCore;
 using OpenAI;
 using OpenAI.Chat;
@@ -15,10 +16,12 @@ public sealed class LlmService : ILlmService
 {
     private readonly IAppDbContext _db;
     private readonly ChatClient _chatClient;
+    private readonly WeatherTool _weather;
 
-    public LlmService(LlmSettings settings, IAppDbContext db)
+    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather)
     {
         _db = db;
+        _weather = weather;
         var openAiClient = new OpenAIClient(
             new ApiKeyCredential(settings.ApiKey),
             new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
@@ -208,11 +211,19 @@ public sealed class LlmService : ILlmService
         };
     }
 
-    // Placeholder — each tool class will be built next
-    private static Task<string> ExecuteToolAsync(
-        string name, string arguments, CancellationToken _)
+    private async Task<string> ExecuteToolAsync(
+        string name, string arguments, CancellationToken ct)
     {
-        return Task.FromResult($"[Tool '{name}' is not yet implemented]");
+        using var doc = JsonDocument.Parse(arguments);
+        var args = doc.RootElement;
+
+        return name switch
+        {
+            "get_weather" => await _weather.GetWeatherAsync(
+                args.GetProperty("location").GetString() ?? string.Empty, ct),
+
+            _ => $"[Tool '{name}' is not yet implemented]"
+        };
     }
 
     // ── Nested accumulator ────────────────────────────────────────────────────

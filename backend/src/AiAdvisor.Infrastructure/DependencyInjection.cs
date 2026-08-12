@@ -1,5 +1,6 @@
 using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Infrastructure.LLM;
+using AiAdvisor.Infrastructure.LLM.Tools;
 using AiAdvisor.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,9 @@ public static class DependencyInjection
             ChatModel = configuration["OpenRouter:ChatModel"] ?? "anthropic/claude-sonnet-4-5",
             SummaryModel = configuration["OpenRouter:SummaryModel"] ?? "anthropic/claude-haiku-4-5",
         });
+
+        // Typed client — .NET manages the HttpClient lifetime and connection pooling
+        services.AddHttpClient<WeatherTool>();
 
         // Scoped so it gets a fresh IAppDbContext (EF Core DbContext) per request
         services.AddScoped<ILlmService, LlmService>();
