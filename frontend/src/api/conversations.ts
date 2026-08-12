@@ -1,4 +1,4 @@
-import type { Conversation, StreamChunk } from '../types'
+import type { Conversation, StreamChunk, TripPlan } from '../types'
 
 const BASE = '/api/conversations'
 
@@ -6,6 +6,35 @@ export async function createConversation(): Promise<Conversation> {
   const res = await fetch(BASE, { method: 'POST' })
   if (!res.ok) throw new Error('Failed to create conversation')
   return res.json() as Promise<Conversation>
+}
+
+export async function getConversations(): Promise<Conversation[]> {
+  const res = await fetch(BASE)
+  if (!res.ok) throw new Error('Failed to fetch conversations')
+  return res.json() as Promise<Conversation[]>
+}
+
+export interface ConversationDetail {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  // contentJson is a raw JSON string: {"role":"user","text":"..."} or {"role":"assistant","text":"..."}
+  messages: Array<{ id: string; role: string; contentJson: string; createdAt: string }>
+}
+
+export async function getConversationDetail(id: string): Promise<ConversationDetail | null> {
+  const res = await fetch(`${BASE}/${id}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error('Failed to fetch conversation')
+  return res.json() as Promise<ConversationDetail>
+}
+
+export async function getTripPlan(conversationId: string): Promise<TripPlan | null> {
+  const res = await fetch(`${BASE}/${conversationId}/trip-plan`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error('Failed to fetch trip plan')
+  return res.json() as Promise<TripPlan>
 }
 
 // Uses fetch + ReadableStream instead of EventSource because our SSE
