@@ -3,6 +3,7 @@ using AiAdvisor.Api.Dtos;
 using AiAdvisor.Application.Common.Interfaces;
 using AiAdvisor.Application.Conversations.Commands;
 using AiAdvisor.Application.Conversations.Queries;
+using AiAdvisor.Application.Conversations.Dtos;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -45,6 +46,15 @@ public class ConversationsController(IMediator mediator, ILlmService llmService)
     {
         var deleted = await mediator.Send(new DeleteConversationCommand(id), cancellationToken);
         return deleted ? NoContent() : NotFound();
+    }
+
+    // ── Trip plan ─────────────────────────────────────────────────────────────
+
+    [HttpGet("{id:guid}/trip-plan")]
+    public async Task<IActionResult> GetTripPlan(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new GetTripPlanQuery(id), cancellationToken);
+        return result is null ? NotFound() : Ok(result);
     }
 
     // ── Chat (SSE) ────────────────────────────────────────────────────────────
