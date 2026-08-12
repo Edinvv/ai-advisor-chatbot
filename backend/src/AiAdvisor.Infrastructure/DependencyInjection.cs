@@ -36,6 +36,9 @@ public static class DependencyInjection
         services.AddHttpClient<WeatherTool>();
         services.AddHttpClient<ExchangeRateTool>();
 
+        // Static lookup — no HTTP client needed
+        services.AddScoped<VisaTool>();
+
         // Scoped so it gets a fresh IAppDbContext (EF Core DbContext) per request
         services.AddScoped<ILlmService, LlmService>();
 

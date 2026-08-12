@@ -18,12 +18,14 @@ public sealed class LlmService : ILlmService
     private readonly ChatClient _chatClient;
     private readonly WeatherTool _weather;
     private readonly ExchangeRateTool _exchangeRate;
+    private readonly VisaTool _visa;
 
-    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather, ExchangeRateTool exchangeRate)
+    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather, ExchangeRateTool exchangeRate, VisaTool visa)
     {
         _db = db;
         _weather = weather;
         _exchangeRate = exchangeRate;
+        _visa = visa;
         var openAiClient = new OpenAIClient(
             new ApiKeyCredential(settings.ApiKey),
             new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
@@ -228,6 +230,11 @@ public sealed class LlmService : ILlmService
                 args.GetProperty("from").GetString() ?? string.Empty,
                 args.GetProperty("to").GetString() ?? string.Empty,
                 args.TryGetProperty("amount", out var amountEl) ? amountEl.GetDouble() : 1.0,
+                ct),
+
+            "get_visa_requirements" => await _visa.GetVisaRequirementsAsync(
+                args.GetProperty("passport_country").GetString() ?? string.Empty,
+                args.GetProperty("destination_country").GetString() ?? string.Empty,
                 ct),
 
             _ => $"[Tool '{name}' is not yet implemented]"
