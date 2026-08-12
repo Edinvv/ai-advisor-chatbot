@@ -17,11 +17,13 @@ public sealed class LlmService : ILlmService
     private readonly IAppDbContext _db;
     private readonly ChatClient _chatClient;
     private readonly WeatherTool _weather;
+    private readonly ExchangeRateTool _exchangeRate;
 
-    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather)
+    public LlmService(LlmSettings settings, IAppDbContext db, WeatherTool weather, ExchangeRateTool exchangeRate)
     {
         _db = db;
         _weather = weather;
+        _exchangeRate = exchangeRate;
         var openAiClient = new OpenAIClient(
             new ApiKeyCredential(settings.ApiKey),
             new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
@@ -221,6 +223,12 @@ public sealed class LlmService : ILlmService
         {
             "get_weather" => await _weather.GetWeatherAsync(
                 args.GetProperty("location").GetString() ?? string.Empty, ct),
+
+            "get_exchange_rate" => await _exchangeRate.GetExchangeRateAsync(
+                args.GetProperty("from").GetString() ?? string.Empty,
+                args.GetProperty("to").GetString() ?? string.Empty,
+                args.TryGetProperty("amount", out var amountEl) ? amountEl.GetDouble() : 1.0,
+                ct),
 
             _ => $"[Tool '{name}' is not yet implemented]"
         };

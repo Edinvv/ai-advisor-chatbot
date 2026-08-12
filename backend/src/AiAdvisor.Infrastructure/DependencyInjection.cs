@@ -32,8 +32,9 @@ public static class DependencyInjection
             SummaryModel = configuration["OpenRouter:SummaryModel"] ?? "anthropic/claude-haiku-4-5",
         });
 
-        // Typed client — .NET manages the HttpClient lifetime and connection pooling
+        // Typed clients — .NET manages HttpClient lifetime and connection pooling
         services.AddHttpClient<WeatherTool>();
+        services.AddHttpClient<ExchangeRateTool>();
 
         // Scoped so it gets a fresh IAppDbContext (EF Core DbContext) per request
         services.AddScoped<ILlmService, LlmService>();
