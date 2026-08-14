@@ -11,7 +11,9 @@ export function ChatPage() {
     activeConversationId,
     selectConversation,
     startNewConversation,
+    removeConversation,
     refreshTripPlan,
+    refreshConversations,
   } = useConversation()
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -75,6 +77,8 @@ export function ChatPage() {
     setError(null)
     setIsStreaming(true)
 
+    const isFirstMessage = messages.length === 0
+
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -109,8 +113,8 @@ export function ChatPage() {
             return msgs
           })
           setIsStreaming(false)
-          // Refresh the trip plan panel now that the AI may have updated it
           refreshTripPlan().catch(console.error)
+          if (isFirstMessage) refreshConversations().catch(console.error)
         }
       })
     } catch {
@@ -140,13 +144,27 @@ export function ChatPage() {
 
         <nav className="conversation-list">
           {conversations.map(c => (
-            <button
+            <div
               key={c.id}
               className={`conversation-item ${c.id === activeConversationId ? 'active' : ''}`}
-              onClick={() => selectConversation(c.id)}
             >
-              <span className="conversation-title">{c.title}</span>
-            </button>
+              <button
+                className="conversation-title-btn"
+                onClick={() => selectConversation(c.id)}
+              >
+                <span className="conversation-title">{c.title}</span>
+              </button>
+              <button
+                className="delete-conv-btn"
+                title="Delete conversation"
+                onClick={e => {
+                  e.stopPropagation()
+                  void removeConversation(c.id)
+                }}
+              >
+                ×
+              </button>
+            </div>
           ))}
         </nav>
 

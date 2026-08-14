@@ -59,6 +59,20 @@ public sealed class LlmService : ILlmService
             isHidden: false,
             cancellationToken);
 
+        // ── 3b. Auto-title on first message ──────────────────────────────────
+        if (history.Count == 0)
+        {
+            var conv = await _db.Conversations
+                .FirstOrDefaultAsync(c => c.Id == conversationId, cancellationToken);
+            if (conv is not null)
+            {
+                conv.Title = userMessage.Length <= 50
+                    ? userMessage
+                    : userMessage[..50].TrimEnd() + "…";
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+        }
+
         // ── 4. Build the message list sent to OpenRouter ─────────────────────
         var messages = new List<ChatMessage>
         {

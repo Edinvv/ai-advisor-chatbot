@@ -1,25 +1,36 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend      # Docker looks for ./backend/Dockerfile
+      dockerfile: Dockerfile
     environment:
+      # Read OPENROUTER_API_KEY from the .env file at the repo root and
+      # inject it into the container. The key never touches the frontend.
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
-      - ConnectionStrings__Default=Data Source=/data/advisor.db
       - ASPNETCORE_ENVIRONMENT=Production
     volumes:
-      - sqlite_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      # Named volume keeps the SQLite database alive across restarts.
+      # Maps to /app/data inside the container (set in the backend Dockerfile).
+      - advisor-data:/app/data
+    ports:
+      # Expose backend on 5191 for local debugging (optional).
+      # The frontend talks to it via the internal Docker network, not this port.
+      - "5191:8080"
+    restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend     # Docker looks for ./frontend/Dockerfile
+      dockerfile: Dockerfile
     ports:
-      - "3000:80"
+      # The app is served here — open http://localhost in your browser.
+      - "80:80"
     depends_on:
-      backend:
-        condition: service_healthy
+      - backend               # Start backend container before frontend
+    restart: unless-stopped
 
+# Named volume — Docker manages this on the host.
+# Data persists between `docker compose down` / `docker compose up` cycles.
+# Only `docker compose down -v` deletes it.
 volumes:
-  sqlite_data:
+  advisor-data:

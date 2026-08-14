@@ -16,6 +16,7 @@ public sealed class WeatherTool(HttpClient http)
         var geoUrl = "https://geocoding-api.open-meteo.com/v1/search" +
                      $"?name={Uri.EscapeDataString(location)}&count=1&language=en&format=json";
 
+
         var geoResponse = await http.GetAsync(geoUrl, ct);
         if (!geoResponse.IsSuccessStatusCode)
             return $"Could not look up location '{location}'.";

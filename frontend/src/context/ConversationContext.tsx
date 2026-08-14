@@ -8,6 +8,7 @@ import {
 } from 'react'
 import {
   createConversation,
+  deleteConversation,
   getConversations,
   getTripPlan,
 } from '../api/conversations'
@@ -19,7 +20,9 @@ interface ConversationContextType {
   tripPlan: TripPlan | null
   selectConversation: (id: string) => void
   startNewConversation: () => Promise<void>
+  removeConversation: (id: string) => Promise<void>
   refreshTripPlan: () => Promise<void>
+  refreshConversations: () => Promise<void>
 }
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
@@ -64,6 +67,19 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     setTripPlan(plan)
   }, [activeConversationId])
 
+  const removeConversation = useCallback(async (id: string) => {
+    await deleteConversation(id)
+    setConversations(prev => prev.filter(c => c.id !== id))
+    // If we deleted the active conversation, clear it so the chat resets
+    setActiveConversationId(prev => (prev === id ? null : prev))
+  }, [])
+
+  // Called by ChatPage after the first message so the sidebar title updates
+  const refreshConversations = useCallback(async () => {
+    const list = await getConversations()
+    setConversations(list)
+  }, [])
+
   return (
     <ConversationContext.Provider
       value={{
@@ -72,7 +88,9 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         tripPlan,
         selectConversation,
         startNewConversation,
+        removeConversation,
         refreshTripPlan,
+        refreshConversations,
       }}
     >
       {children}

@@ -30,6 +30,11 @@ export async function getConversationDetail(id: string): Promise<ConversationDet
   return res.json() as Promise<ConversationDetail>
 }
 
+export async function deleteConversation(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/${id}`, { method: 'DELETE' })
+  if (!res.ok && res.status !== 404) throw new Error('Failed to delete conversation')
+}
+
 export async function getTripPlan(conversationId: string): Promise<TripPlan | null> {
   const res = await fetch(`${BASE}/${conversationId}/trip-plan`)
   if (res.status === 404) return null
