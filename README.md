@@ -13,6 +13,8 @@
 # 1. Clone / unzip the project, then enter the directory
 cd ai-advisor-chatbot
 
+
+
 # 2. Create the environment file with your API key
 cp .env.example .env
 # Open .env and replace the placeholder with your real key:

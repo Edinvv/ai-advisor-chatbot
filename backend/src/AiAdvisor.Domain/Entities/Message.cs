@@ -6,7 +6,7 @@ public class Message
     public Guid ConversationId { get; set; }
 
     /// <summary>
-    /// "user" or "assistant". Tool-result messages also use "user" (OpenAI format).
+    /// "user", "assistant", "tool", or "assistant_tool_calls".
     /// </summary>
     public string Role { get; set; } = string.Empty;
 

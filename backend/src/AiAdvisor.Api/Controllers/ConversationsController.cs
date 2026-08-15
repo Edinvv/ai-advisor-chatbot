@@ -24,7 +24,7 @@ public class ConversationsController(IMediator mediator, ILlmService llmService)
     public async Task<IActionResult> Create(CancellationToken cancellationToken)
     {
         var result = await mediator.Send(new CreateConversationCommand(), cancellationToken);
-        return CreatedAtAction(nameof(Create), new { id = result.Id }, result);
+        return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
 
     [HttpGet]

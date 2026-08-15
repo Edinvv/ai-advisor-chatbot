@@ -39,10 +39,10 @@ export function ChatPage() {
 
   // When the active conversation changes, load its history
   useEffect(() => {
-    if (!activeConversationId) return
-
     setMessages([])
     setError(null)
+
+    if (!activeConversationId) return
 
     getConversationDetail(activeConversationId)
       .then(detail => {
@@ -119,12 +119,13 @@ export function ChatPage() {
       })
     } catch {
       setError('Something went wrong. Please try again.')
-      setIsStreaming(false)
       setMessages(prev => {
         const msgs = [...prev]
         msgs[msgs.length - 1] = { ...msgs[msgs.length - 1], streaming: false }
         return msgs
       })
+    } finally {
+      setIsStreaming(false)
     }
   }
 

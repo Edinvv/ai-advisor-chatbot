@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getSystemPrompt, updateSystemPrompt } from '../api/systemPrompt'
 
@@ -15,13 +15,16 @@ export function SettingsPage() {
       .catch(() => setLoadError(true))
   }, [])
 
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   async function handleSave() {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     setSaveState('saving')
     try {
       const updated = await updateSystemPrompt(content)
       setContent(updated.content)
       setSaveState('saved')
-      setTimeout(() => setSaveState('idle'), 2000)
+      saveTimerRef.current = setTimeout(() => setSaveState('idle'), 2000)
     } catch {
       setSaveState('error')
     }

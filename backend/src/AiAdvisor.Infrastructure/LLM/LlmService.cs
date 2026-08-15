@@ -137,6 +137,23 @@ public sealed class LlmService : ILlmService
 
                     messages.Add(ChatMessage.CreateAssistantMessage(callList));
 
+                    // Persist the assistant tool-call message so future turns can
+                    // replay the full sequence: assistant(tool_calls) → tool(result)
+                    await PersistMessageAsync(
+                        conversationId, "assistant_tool_calls",
+                        JsonSerializer.Serialize(new
+                        {
+                            role = "assistant_tool_calls",
+                            tool_calls = callList.Select(c => new
+                            {
+                                id = c.Id,
+                                name = c.FunctionName,
+                                arguments = c.FunctionArguments.ToString()
+                            })
+                        }),
+                        isHidden: true,
+                        cancellationToken);
+
                     // Execute each requested tool, stream progress, add results
                     foreach (var acc in toolAccumulators.Values)
                     {
@@ -226,6 +243,14 @@ public sealed class LlmService : ILlmService
             "tool" => ChatMessage.CreateToolMessage(
                 root.GetProperty("tool_call_id").GetString()!,
                 root.GetProperty("content").GetString()!),
+
+            "assistant_tool_calls" => ChatMessage.CreateAssistantMessage(
+                root.GetProperty("tool_calls").EnumerateArray()
+                    .Select(tc => ChatToolCall.CreateFunctionToolCall(
+                        tc.GetProperty("id").GetString()!,
+                        tc.GetProperty("name").GetString()!,
+                        BinaryData.FromString(tc.GetProperty("arguments").GetString()!)))
+                    .ToList()),
 
             _ => ChatMessage.CreateUserMessage(string.Empty)
         };
