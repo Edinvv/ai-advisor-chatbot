@@ -102,22 +102,6 @@ The task says "single command" but also that the key must not be committed. Thes
 
 ## 4. Ambiguities
 
-**"Single command on a clean machine" vs. API key security**
-
-The spec says the app must start with a single command, but also that the API key must not be committed. These are contradictory if taken literally. Options I considered:
-
-- Hardcode a key → ruled out (security violation, explicitly forbidden)
-- Prompt for the key at `docker compose up` time → Docker Compose doesn't support interactive prompts cleanly
-- Require a `.env` file as a documented prerequisite → chosen. TASK.md says "plus any prerequisites" in the setup section, and an API key is a legitimate prerequisite on any clean machine.
-
-**"Continuity across conversations"**
-
-The spec says: *"The advisor should draw on those earlier conversations when it's relevant — bringing in what it already knows about the traveler."* This describes cross-conversation memory: the model in conversation #3 should know what was said in conversations #1 and #2.
-
-I did not implement full cross-conversation retrieval. What I built instead: the `TripPlan` entity persists per conversation and is visible in the UI, so the traveler can refer back to their plan. The `ConversationSummary` table exists in the schema (with a unique index per conversation) but summary generation was not wired up in time.
-
-The correct implementation would be: after each conversation, generate a summary with the LLM and store it; prepend relevant summaries to the system prompt in new conversations. I document this in Known Limitations.
-
 **Visa requirements tool**
 
 The spec asks the advisor to fetch fresh visa information rather than guess. There is no free, reliable, machine-readable visa requirements API. I implemented a stub that returns structured advice based on passport/destination country rather than calling a real external service. In production this would be replaced with a real data source (e.g. Sherpa, iVisa API).
@@ -143,10 +127,6 @@ I used Claude Code as the primary development tool throughout, which is what the
 ---
 
 ## 6. Known limitations
-
-**No cross-conversation memory**
-
-The LLM only sees the current conversation's message history. If a traveler mentions their passport in conversation #1 and asks a visa question in conversation #3, the advisor won't connect them. The `ConversationSummary` entity is in the schema but summary generation was not implemented. Fix: after each conversation, run a summarization prompt and prepend relevant summaries to future system messages.
 
 **Visa tool is a stub**
 
