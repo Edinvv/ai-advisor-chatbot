@@ -16,6 +16,7 @@ public sealed class LlmService : ILlmService
 {
     private readonly IAppDbContext _db;
     private readonly ChatClient _chatClient;
+    private readonly ChatClient _summaryClient;
     private readonly WeatherTool _weather;
     private readonly ExchangeRateTool _exchangeRate;
     private readonly VisaTool _visa;
@@ -32,6 +33,7 @@ public sealed class LlmService : ILlmService
             new ApiKeyCredential(settings.ApiKey),
             new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl) });
         _chatClient = openAiClient.GetChatClient(settings.ChatModel);
+        _summaryClient = openAiClient.GetChatClient(settings.SummaryModel);
     }
 
     public async IAsyncEnumerable<StreamChunk> StreamChatAsync(
@@ -51,6 +53,42 @@ public sealed class LlmService : ILlmService
             .Where(m => m.ConversationId == conversationId)
             .OrderBy(m => m.CreatedAt)
             .ToListAsync(cancellationToken);
+
+        // ── 2b. Summarize if history is getting long ──────────────────────────
+        var existingSummary = await _db.ConversationSummaries
+            .FirstOrDefaultAsync(s => s.ConversationId == conversationId, cancellationToken);
+
+        var previousSummaries = await _db.ConversationSummaries
+            .Where(s => s.ConversationId != conversationId)
+            .OrderByDescending(s => s.GeneratedAt)
+            .Take(3)
+            .ToListAsync(cancellationToken);
+
+        var visibleCount = history.Count(m => m.Role is "user" or "assistant");
+        if (visibleCount > 20)
+        {
+            // Summarize everything except the 10 most recent messages
+            var toSummarize = history.Take(history.Count - 10).ToList();
+            var summaryText = await SummarizeAsync(toSummarize, cancellationToken);
+
+            if (existingSummary is null)
+            {
+                existingSummary = new ConversationSummary
+                {
+                    Id = Guid.NewGuid(),
+                    ConversationId = conversationId,
+                    Text = summaryText,
+                    GeneratedAt = DateTime.UtcNow,
+                };
+                _db.ConversationSummaries.Add(existingSummary);
+            }
+            else
+            {
+                existingSummary.Text = summaryText;
+                existingSummary.GeneratedAt = DateTime.UtcNow;
+            }
+            await _db.SaveChangesAsync(cancellationToken);
+        }
 
         // ── 3. Save the new user message to DB ───────────────────────────────
         await PersistMessageAsync(
@@ -79,8 +117,27 @@ public sealed class LlmService : ILlmService
             ChatMessage.CreateSystemMessage(systemPrompt)
         };
 
-        foreach (var m in history)
-            messages.Add(RestoreChatMessage(m.ContentJson));
+        if (previousSummaries.Count > 0)
+        {
+            var combined = string.Join("\n\n", previousSummaries.Select(s => $"- {s.Text}"));
+            messages.Add(ChatMessage.CreateSystemMessage(
+                $"[Summaries from previous conversations with this traveler:\n{combined}]"));
+        }
+
+        if (existingSummary is not null)
+        {
+            // Prepend summary so Claude has context of older messages
+            messages.Add(ChatMessage.CreateSystemMessage(
+                $"[Earlier conversation summary: {existingSummary.Text}]"));
+            // Only send the 10 most recent messages to keep prompt size bounded
+            foreach (var m in history.TakeLast(10))
+                messages.Add(RestoreChatMessage(m.ContentJson));
+        }
+        else
+        {
+            foreach (var m in history)
+                messages.Add(RestoreChatMessage(m.ContentJson));
+        }
 
         messages.Add(ChatMessage.CreateUserMessage(userMessage));
 
@@ -176,6 +233,7 @@ public sealed class LlmService : ILlmService
                                 tool_call_id = acc.Id,
                                 content = result
                             }),
+                            
                             isHidden: true,
                             cancellationToken);
                     }
@@ -185,7 +243,7 @@ public sealed class LlmService : ILlmService
             }
         }
 
-        // ── 7. Save assistant reply ───────────────────────────────────────────
+        // ── 7. Save assistant reply ───────────────────────────────────────────   
         await PersistMessageAsync(
             conversationId, "assistant",
             JsonSerializer.Serialize(new { role = "assistant", text = assistantText.ToString() }),
@@ -283,6 +341,34 @@ public sealed class LlmService : ILlmService
 
             _ => $"[Tool '{name}' is not yet implemented]"
         };
+    }
+
+    // ── Summarization ─────────────────────────────────────────────────────────
+
+    private async Task<string> SummarizeAsync(List<Message> messages, CancellationToken ct)
+    {
+        var transcript = new StringBuilder();
+        foreach (var m in messages)
+        {
+            if (m.Role is not ("user" or "assistant")) continue;
+            using var doc = JsonDocument.Parse(m.ContentJson);
+            var text = doc.RootElement.GetProperty("text").GetString() ?? string.Empty;
+            transcript.AppendLine($"{m.Role}: {text}");
+        }
+
+        var prompt = $"""
+            Summarize the following travel advisor conversation in 3-5 sentences.
+            Focus on key traveler details: destination, dates, budget, interests, and any specific plans or concerns mentioned.
+            Be concise and factual — this summary will be used as context in future conversations.
+
+            Conversation:
+            {transcript}
+            """;
+
+        var response = await _summaryClient.CompleteChatAsync(
+            [ChatMessage.CreateUserMessage(prompt)], cancellationToken: ct);
+
+        return response.Value.Content[0].Text;
     }
 
     // ── Nested accumulator ────────────────────────────────────────────────────
